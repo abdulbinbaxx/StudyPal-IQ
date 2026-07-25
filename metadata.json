@@ -1,0 +1,6 @@
+{
+  "name": "StudyPal IQ",
+  "description": "An AI-powered study companion for Nigerian university students built with Gemma 4 for exam pattern analysis, summaries in Hausa/Igbo/Yoruba, adaptive schedules, and focus tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
