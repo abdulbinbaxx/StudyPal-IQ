@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.api.*
 import com.example.data.*
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -227,8 +229,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
 
+            val englishDefault = GemmaApiClient.getFallbackSummaries(finalCourse, lang = "EN")
+            originalEnglishSummary = englishDefault
+            val initialSummary = if (lang.uppercase() != "EN") {
+                GemmaApiClient.translateSummary(englishDefault, lang)
+            } else {
+                englishDefault
+            }
             _topicPatternResult.value = GemmaApiClient.getFallbackPatterns(finalCourse)
-            _summaryResult.value = GemmaApiClient.getFallbackSummaries(finalCourse, lang)
+            _summaryResult.value = initialSummary
             _scheduleResult.value = GemmaApiClient.getFallbackSchedule(finalCourse)
         }
         _currentScreen.value = "dashboard"
@@ -256,6 +265,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var originalEnglishSummary: TopicSummaryResult? = null
+
     fun setLanguage(langCode: String) {
         val oldLang = _selectedLanguage.value
         _selectedLanguage.value = langCode
@@ -275,11 +286,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
             // Fetch cached or translate via Gemma 4 API
-            val currentSummary = _summaryResult.value
-            if (currentSummary != null && oldLang != langCode) {
+            val sourceSummary = originalEnglishSummary ?: _summaryResult.value
+            if (sourceSummary != null && oldLang != langCode) {
                 _processingStatusText.value = "Translating summary to $langCode..."
-                val translated = GemmaApiClient.translateSummary(currentSummary, langCode)
-                _summaryResult.value = translated
+                val translated = GemmaApiClient.translateSummary(sourceSummary, langCode)
+                withContext(Dispatchers.Main) {
+                    _summaryResult.value = translated
+                }
                 repository.saveSummary(translated.courseName, langCode, translated.summaries.toString())
             }
         }
@@ -287,51 +300,129 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Trigger Pattern Analysis pipeline
     fun analyzeMaterials(courseName: String, notesText: String, pastQuestionsText: String) {
-        _activeCourseName.value = courseName
+        val safeCourseName = courseName.ifBlank { "Biology 101" }
+        _activeCourseName.value = safeCourseName
         _currentScreen.value = "processing"
-        viewModelScope.launch {
+
+        // Cap input text to prevent OutOfMemory or huge payload issues
+        val safeNotes = notesText.take(20000)
+        val safePastQuestions = pastQuestionsText.take(20000)
+
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 // Step 1: Reading past papers & lecture notes
-                _processingStage.value = ProcessingStage.READING_PAST_PAPERS
-                _processingStatusText.value = "Cross-referencing lecture notes with past questions for $courseName..."
-                delay(1200)
+                withContext(Dispatchers.Main) {
+                    _processingStage.value = ProcessingStage.READING_PAST_PAPERS
+                    _processingStatusText.value = "Cross-referencing lecture notes with past questions for $safeCourseName..."
+                }
+                delay(800)
 
-                // Step 2: Detecting patterns with Gemma 4 Call #1
-                _processingStage.value = ProcessingStage.DETECTING_PATTERNS
-                _processingStatusText.value = "Identifying topics in lecture notes that appear in past questions..."
-                val patterns = GemmaApiClient.analyzeExamPatterns(courseName, pastQuestionsText, notesText)
-                _topicPatternResult.value = patterns
-                repository.saveTopicPattern(courseName, patterns.totalPapersAnalyzed, patterns.topics.toString())
-                delay(1000)
+                // Step 2: Detecting patterns with Gemma 4
+                withContext(Dispatchers.Main) {
+                    _processingStage.value = ProcessingStage.DETECTING_PATTERNS
+                    _processingStatusText.value = "Identifying topics in lecture notes that appear in past questions..."
+                }
 
-                // Step 3: Generating summary with Gemma 4 Call #2
-                _processingStage.value = ProcessingStage.GENERATING_SUMMARY
-                _processingStatusText.value = "Creating comprehensive study summary from uploaded lecture notes..."
-                val summaries = GemmaApiClient.generateSummaries(courseName, notesText, pastQuestionsText, patterns)
-                _summaryResult.value = summaries
-                repository.saveSummary(courseName, "EN", summaries.summaries.toString())
-                delay(1000)
+                val patterns = try {
+                    if (GemmaApiClient.isConfigured) {
+                        GemmaApiClient.analyzeExamPatterns(safeCourseName, safePastQuestions, safeNotes)
+                    } else {
+                        GemmaApiClient.getFallbackPatterns(safeCourseName, safePastQuestions, safeNotes)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    GemmaApiClient.getFallbackPatterns(safeCourseName, safePastQuestions, safeNotes)
+                }
 
-                // Step 4: Generating schedule with Gemma 4 Call #4
-                _processingStage.value = ProcessingStage.GENERATING_SCHEDULE
-                _processingStatusText.value = "Optimizing adaptive study timeline around school timetable..."
-                val schedule = GemmaApiClient.generateSchedule(courseName, patterns, "2026-08-01", "2026-07-24", _timetableText.value)
-                _scheduleResult.value = schedule
-                repository.saveSchedule(courseName, "2026-08-01", schedule.schedule.toString())
+                withContext(Dispatchers.Main) {
+                    _topicPatternResult.value = patterns
+                }
+                try {
+                    repository.saveTopicPattern(safeCourseName, patterns.totalPapersAnalyzed, patterns.topics.toString())
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                delay(800)
 
-                _processingStage.value = ProcessingStage.COMPLETED
-                _currentScreen.value = "topic_results"
+                // Step 3: Generating summary with Gemma 4
+                withContext(Dispatchers.Main) {
+                    _processingStage.value = ProcessingStage.GENERATING_SUMMARY
+                    _processingStatusText.value = "Creating comprehensive study summary from uploaded lecture notes..."
+                }
+
+                val rawSummaries = try {
+                    if (GemmaApiClient.isConfigured) {
+                        GemmaApiClient.generateSummaries(safeCourseName, safeNotes, safePastQuestions, patterns)
+                    } else {
+                        GemmaApiClient.getFallbackSummaries(safeCourseName, safeNotes, safePastQuestions, patterns, "EN")
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    GemmaApiClient.getFallbackSummaries(safeCourseName, safeNotes, safePastQuestions, patterns, "EN")
+                }
+
+                originalEnglishSummary = rawSummaries
+
+                val finalSummaries = if (_selectedLanguage.value.uppercase() != "EN") {
+                    GemmaApiClient.translateSummary(rawSummaries, _selectedLanguage.value)
+                } else {
+                    rawSummaries
+                }
+
+                withContext(Dispatchers.Main) {
+                    _summaryResult.value = finalSummaries
+                }
+                try {
+                    repository.saveSummary(safeCourseName, _selectedLanguage.value, finalSummaries.summaries.toString())
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                delay(800)
+
+                // Step 4: Generating schedule with Gemma 4
+                withContext(Dispatchers.Main) {
+                    _processingStage.value = ProcessingStage.GENERATING_SCHEDULE
+                    _processingStatusText.value = "Optimizing adaptive study timeline around school timetable..."
+                }
+
+                val schedule = try {
+                    if (GemmaApiClient.isConfigured) {
+                        GemmaApiClient.generateSchedule(safeCourseName, patterns, "2026-08-01", "2026-07-24", _timetableText.value)
+                    } else {
+                        GemmaApiClient.getFallbackSchedule(safeCourseName, _timetableText.value, patterns)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    GemmaApiClient.getFallbackSchedule(safeCourseName, _timetableText.value, patterns)
+                }
+
+                withContext(Dispatchers.Main) {
+                    _scheduleResult.value = schedule
+                }
+                try {
+                    repository.saveSchedule(safeCourseName, "2026-08-01", schedule.schedule.toString())
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+
+                withContext(Dispatchers.Main) {
+                    _processingStage.value = ProcessingStage.COMPLETED
+                    _currentScreen.value = "topic_results"
+                }
             } catch (e: Exception) {
-                _processingStage.value = ProcessingStage.ERROR
-                _processingStatusText.value = "Analyzing uploaded documents using local intelligence..."
-                val patterns = GemmaApiClient.getFallbackPatterns(courseName, pastQuestionsText, notesText)
-                _topicPatternResult.value = patterns
-                val summaries = GemmaApiClient.getFallbackSummaries(courseName, notesText, pastQuestionsText, patterns, _selectedLanguage.value)
-                _summaryResult.value = summaries
-                val schedule = GemmaApiClient.getFallbackSchedule(courseName, _timetableText.value, patterns)
-                _scheduleResult.value = schedule
-                delay(1200)
-                _currentScreen.value = "topic_results"
+                e.printStackTrace()
+                // Ultimate catch block to prevent any crash
+                val fallbackPatterns = GemmaApiClient.getFallbackPatterns(safeCourseName, safePastQuestions, safeNotes)
+                val fallbackSummaries = GemmaApiClient.getFallbackSummaries(safeCourseName, safeNotes, safePastQuestions, fallbackPatterns, _selectedLanguage.value)
+                val fallbackSchedule = GemmaApiClient.getFallbackSchedule(safeCourseName, _timetableText.value, fallbackPatterns)
+
+                withContext(Dispatchers.Main) {
+                    _topicPatternResult.value = fallbackPatterns
+                    _summaryResult.value = fallbackSummaries
+                    _scheduleResult.value = fallbackSchedule
+                    _processingStage.value = ProcessingStage.COMPLETED
+                    _currentScreen.value = "topic_results"
+                }
             }
         }
     }

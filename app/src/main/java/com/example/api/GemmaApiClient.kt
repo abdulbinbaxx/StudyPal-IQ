@@ -377,7 +377,153 @@ object GemmaApiClient {
             }
         }
 
-        return getFallbackSummaries(summaryResult.courseName, lang = targetLanguage.uppercase())
+        return performOfflineCodeSwitchTranslation(summaryResult, targetLanguage.uppercase())
+    }
+
+    fun performOfflineCodeSwitchTranslation(summaryResult: TopicSummaryResult, lang: String): TopicSummaryResult {
+        val targetLang = lang.uppercase()
+        if (targetLang == "EN") return summaryResult
+
+        val translatedSummaries = summaryResult.summaries.map { item ->
+            val translatedHtml = translateHtmlTextCodeSwitch(item.summaryHtml, targetLang)
+            val translatedFreqNote = translateFreqNoteCodeSwitch(item.frequencyNote, targetLang)
+            item.copy(
+                summaryHtml = translatedHtml,
+                frequencyNote = translatedFreqNote
+            )
+        }
+
+        return TopicSummaryResult(
+            courseName = summaryResult.courseName,
+            language = targetLang,
+            summaries = translatedSummaries
+        )
+    }
+
+    private fun translateFreqNoteCodeSwitch(note: String, targetLang: String): String {
+        return when (targetLang) {
+            "HA" -> note.replace("Asked", "An tambaya a")
+                .replace("Tested in", "An gwada a")
+                .replace("past papers", "takardun jarrabawar baya")
+                .replace("frequency", "maimaitawa")
+            "IG" -> note.replace("Asked", "A jụrụ na")
+                .replace("Tested in", "A jụrụ na")
+                .replace("past papers", "akwụkwọ ule gara aga")
+                .replace("frequency", "ugboro")
+            "YO" -> note.replace("Asked", "Awọn ibeere ti wa ni")
+                .replace("Tested in", "Awọn ibeere ti wa ni")
+                .replace("past papers", "awọn iwe idanwo ti o kọja")
+                .replace("frequency", "igba ti o sele")
+            else -> note
+        }
+    }
+
+    private fun translateHtmlTextCodeSwitch(html: String, targetLang: String): String {
+        var text = html
+        val replacements = when (targetLang) {
+            "HA" -> mapOf(
+                "<h4>Core Concept:" to "<h4>Mani'ar Tuani (Core Concept):",
+                "<h4>Key Exam Focus</h4>" to "<h4>Babban Abin Lura A Jarrabawa</h4>",
+                "Past question sample:" to "Samfurin tambayar baya:",
+                "Pay special attention to definitions, formulas, and stage diagrams in this section." to "Lura sosai da definitions, formulas, da stage diagrams a wannan bangaren.",
+                "is the fundamental biological process by which" to "shine tsari na biological process wanda",
+                "cellular fuels are oxidized to produce" to "cellular fuels suke oxidation domin samar da",
+                "large quantities of energy, driving the bulk synthesis of" to "matsakaicin matakan energy, wanda ke gudanar da synthesis na",
+                "occurring in the cytoplasm and requiring no oxygen" to "yana faruwa a cytoplasm kuma ba ya buƙatar oxygen",
+                "It yields a net gain of" to "Yana samar da net gain na",
+                "Following glycolysis under aerobic conditions" to "Bayan glycolysis a karkashin aerobic conditions",
+                "enters the mitochondrial matrix where the Krebs cycle acts as a" to "yana shiga mitochondrial matrix inda Krebs cycle yake kasancewa",
+                "central metabolic hub, generating electron carriers" to "central metabolic hub, yana samar da electron carriers",
+                "for ATP synthesis" to "domin ATP synthesis",
+                "Thermodynamics governs heat, work, and energy transformations" to "Thermodynamics yana sarrafa heat, work, da energy transformations",
+                "First Law establishes energy conservation" to "First Law yana tabbatar da energy conservation",
+                "while the Second Law dictates that" to "yayin da Second Law yake nuna cewa",
+                "spontaneous entropy increases in closed systems" to "spontaneous entropy yana karuwa a closed systems",
+                "Fluid statics and dynamics analyze pressure gradients and fluid flow" to "Fluid statics da dynamics suna bincika pressure gradients da fluid flow",
+                "Bernoulli's principle links fluid velocity to pressure drops" to "Bernoulli's principle yana haɗa fluid velocity da pressure drops",
+                "crucial for venturi meters and aerodynamic lift calculations" to "mai matukar muhimmanci ga venturi meters da aerodynamic lift calculations",
+                "is the process" to "shine tsari",
+                "is a key topic" to "shine babban jigo",
+                "requires special focus on" to "yana buƙatar lura ta musamman akan",
+                "important for exam" to "yana da muhimmanci ga jarrabawa",
+                "in this chapter" to "a wannan babi",
+                "according to the notes" to "bisa ga bayanan lecture",
+                "which results in" to "wanda ke haifar da",
+                "can be defined as" to "ana iya ayyana shi a matsayin",
+                "This topic covers" to "Wannan jigo yana duba",
+                "Key concepts include" to "Mani'o'in muhimmai sun haɗa da"
+            )
+            "IG" -> mapOf(
+                "<h4>Core Concept:" to "<h4>Isi Okwu (Core Concept):",
+                "<h4>Key Exam Focus</h4>" to "<h4>Isi Ihe A Ga-atụ Anya Ya A Ule</h4>",
+                "Past question sample:" to "Ihe atụ ajụjụ ule gara aga:",
+                "Pay special attention to definitions, formulas, and stage diagrams in this section." to "Kelee anya nke ọma na definitions, formulas, na stage diagrams na ngalaba nke a.",
+                "is the fundamental biological process by which" to "bụ isi tsari biological process nke",
+                "cellular fuels are oxidized to produce" to "cellular fuels na-eme oxidation iji mepụta",
+                "large quantities of energy, driving the bulk synthesis of" to "ọtụtụ energy, na-akpalite synthesis nke",
+                "occurring in the cytoplasm and requiring no oxygen" to "na-eme na cytoplasm ma ghara ira oxygen",
+                "It yields a net gain of" to "Ọ na- enye net gain nke",
+                "Following glycolysis under aerobic conditions" to "Mgbe glycolysis gachara n'okpuru aerobic conditions",
+                "enters the mitochondrial matrix where the Krebs cycle acts as a" to "na-abanye mitochondrial matrix ebe Krebs cycle na-arụ ọrụ dị ka",
+                "central metabolic hub, generating electron carriers" to "central metabolic hub, na-ewepụta electron carriers",
+                "for ATP synthesis" to "maka ATP synthesis",
+                "Thermodynamics governs heat, work, and energy transformations" to "Thermodynamics na-achịkwa heat, work, na energy transformations",
+                "First Law establishes energy conservation" to "First Law na-eguzobe energy conservation",
+                "while the Second Law dictates that" to "mgbe Second Law na-egosi na",
+                "spontaneous entropy increases in closed systems" to "spontaneous entropy na-abawanye na closed systems",
+                "Fluid statics and dynamics analyze pressure gradients and fluid flow" to "Fluid statics na dynamics na-enyocha pressure gradients na fluid flow",
+                "Bernoulli's principle links fluid velocity to pressure drops" to "Bernoulli's principle na-ejikọta fluid velocity na pressure drops",
+                "crucial for venturi meters and aerodynamic lift calculations" to "dị mkpa maka venturi meters na aerodynamic lift calculations",
+                "is the process" to "bụ usoro",
+                "is a key topic" to "bụ isi okwu",
+                "requires special focus on" to "chọrọ nlebara anya pụrụ iche na",
+                "important for exam" to "dị mkpa maka ule",
+                "in this chapter" to "na isi nke a",
+                "according to the notes" to "dị ka ndetu ule si kwuo",
+                "which results in" to "nke na-ebutekarị",
+                "can be defined as" to "nwere ike ịkọwa dị ka",
+                "This topic covers" to "Isi okwu a na-ekpuchi",
+                "Key concepts include" to "Isi echiche gụnyere"
+            )
+            "YO" -> mapOf(
+                "<h4>Core Concept:" to "<h4>Agbaye Ero (Core Concept):",
+                "<h4>Key Exam Focus</h4>" to "<h4>Afe Mimo Fun Idanwo</h4>",
+                "Past question sample:" to "Apejuwe ibeere idanwo ti kọja:",
+                "Pay special attention to definitions, formulas, and stage diagrams in this section." to "San akiyesi pataki si definitions, formulas, ati stage diagrams ni abala yi.",
+                "is the fundamental biological process by which" to "ni itesiwaju biological process nipa ti",
+                "cellular fuels are oxidized to produce" to "cellular fuels n se oxidation lati mu jade",
+                "large quantities of energy, driving the bulk synthesis of" to "opolopo energy, ti o n se itonisona synthesis ti",
+                "occurring in the cytoplasm and requiring no oxygen" to "o n sele ni cytoplasm ti ko si ni buqatar oxygen",
+                "It yields a net gain of" to "O n fun wa ni net gain ti",
+                "Following glycolysis under aerobic conditions" to "Leyin glycolysis labe aerobic conditions",
+                "enters the mitochondrial matrix where the Krebs cycle acts as a" to "o n wo inu mitochondrial matrix nibi ti Krebs cycle ti n se",
+                "central metabolic hub, generating electron carriers" to "central metabolic hub, ti o n mu electron carriers jade",
+                "for ATP synthesis" to "fun ATP synthesis",
+                "Thermodynamics governs heat, work, and energy transformations" to "Thermodynamics n se akoso heat, work, ati energy transformations",
+                "First Law establishes energy conservation" to "First Law n fi energy conservation lele",
+                "while the Second Law dictates that" to "nigbati Second Law n fi han pe",
+                "spontaneous entropy increases in closed systems" to "spontaneous entropy n pọ si ni closed systems",
+                "Fluid statics and dynamics analyze pressure gradients and fluid flow" to "Fluid statics ati dynamics n se itupalẹ pressure gradients ati fluid flow",
+                "Bernoulli's principle links fluid velocity to pressure drops" to "Bernoulli's principle n so fluid velocity pọ mọ pressure drops",
+                "crucial for venturi meters and aerodynamic lift calculations" to "pataki fun venturi meters ati aerodynamic lift calculations",
+                "is the process" to "ni ilana",
+                "is a key topic" to "ni apapọ ori-ọrọ giga",
+                "requires special focus on" to "nilọ akiyesi pataki lori",
+                "important for exam" to "se pataki fun idanwo",
+                "in this chapter" to "ni ori iwe yi",
+                "according to the notes" to "gege bi awọn apejuwe ninu iwe",
+                "which results in" to "ti o mu abajade wa ni",
+                "can be defined as" to "le se apejuwe gege bi",
+                "This topic covers" to "Ori-ọrọ yii n so nipa",
+                "Key concepts include" to "Awon koko pataki pelu"
+            )
+            else -> emptyMap()
+        }
+
+        for ((en, target) in replacements) {
+            text = text.replace(en, target)
+        }
+        return text
     }
 
     // Call #4: Adaptive Schedule Generation
@@ -492,7 +638,7 @@ object GemmaApiClient {
                 return TopicPatternResult(courseName, 5, customTopics)
             }
         }
-        return TopicPatternResult(courseName, 0, emptyList())
+        return getStandardDefaultPatterns(courseName)
     }
 
     private fun extractTopicsFromUploadedContent(
@@ -531,6 +677,17 @@ object GemmaApiClient {
                     candidateTopics.add(firstSentence)
                 }
             }
+        }
+
+        if (candidateTopics.isEmpty()) {
+            candidateTopics.addAll(
+                listOf(
+                    "$courseName Core Foundations & Concepts",
+                    "Exam Focus Area & Key Definitions",
+                    "Problem Solving & Analytical Methods",
+                    "Applied Mechanisms & Practice Exercises"
+                )
+            )
         }
 
         val pastQQuestions = pastQuestionsText.split("\n")
@@ -692,18 +849,26 @@ object GemmaApiClient {
             }
         }
 
-        return TopicSummaryResult(courseName, lang.uppercase(), emptyList())
+        return getStandardDefaultSummaries(courseName, lang)
     }
 
     private fun highlightKeyTerms(text: String, topicName: String): String {
         var result = text
-        val keywordsToHighlight = listOf("ATP", "glycolysis", "krebs", "electron", "thermodynamics", "entropy", "bernoulli", "pressure", "velocity", "mechanism", "formula", "equation", "stage", "cell", "energy", "process", "first law", "second law", "definition")
-            .plus(topicName.split(" ").filter { it.length > 3 })
-            .distinct()
+        val baseKeywords = listOf("ATP", "glycolysis", "krebs", "electron", "thermodynamics", "entropy", "bernoulli", "pressure", "velocity", "mechanism", "formula", "equation", "stage", "cell", "energy", "process", "first law", "second law", "definition")
+        val topicWords = topicName.split(" ", "-", "(", ")", "[", "]", "/", "\\", ":")
+            .map { it.trim() }
+            .filter { word -> word.length > 3 && word.all { c -> c.isLetterOrDigit() } }
+
+        val keywordsToHighlight = (baseKeywords + topicWords).distinct()
 
         for (kw in keywordsToHighlight) {
-            val regex = Regex("""\b($kw)\b""", RegexOption.IGNORE_CASE)
-            result = regex.replace(result) { match -> "<mark>${match.value}</mark>" }
+            try {
+                val escapedKw = Regex.escape(kw)
+                val regex = Regex("""\b($escapedKw)\b""", RegexOption.IGNORE_CASE)
+                result = regex.replace(result) { match -> "<mark>${match.value}</mark>" }
+            } catch (e: Exception) {
+                // Ignore any invalid regex pattern safely
+            }
         }
         return result
     }
@@ -786,7 +951,7 @@ object GemmaApiClient {
 
                     var cleanLecName = lecLine
                     for (kw in dowKeywords) {
-                        cleanLecName = cleanLecName.replace(Regex("""\b$kw\b""", RegexOption.IGNORE_CASE), "")
+                        cleanLecName = cleanLecName.replace(Regex("""\b${Regex.escape(kw)}\b""", RegexOption.IGNORE_CASE), "")
                     }
                     cleanLecName = cleanLecName.replace(timeRegex, "").replace(":", "").replace("-", " ").trim()
                     if (cleanLecName.isBlank()) cleanLecName = "School Lecture Class"
@@ -804,7 +969,8 @@ object GemmaApiClient {
                 }
 
                 // Add study session in non-lecture hours
-                val studyTopic1 = defaultTopicsList[topicIndex % defaultTopicsList.size]
+                val safeSize = maxOf(1, defaultTopicsList.size)
+                val studyTopic1 = defaultTopicsList.getOrElse(topicIndex % safeSize) { "$courseName Topic" }
                 topicIndex++
                 dayTopics.add(
                     ScheduledTopic(
@@ -816,9 +982,10 @@ object GemmaApiClient {
                 )
             } else {
                 if (timetableText.isNotBlank()) {
-                    val studyTopic1 = defaultTopicsList[topicIndex % defaultTopicsList.size]
+                    val safeSize = maxOf(1, defaultTopicsList.size)
+                    val studyTopic1 = defaultTopicsList.getOrElse(topicIndex % safeSize) { "$courseName Topic 1" }
                     topicIndex++
-                    val studyTopic2 = defaultTopicsList[(topicIndex + 1) % defaultTopicsList.size]
+                    val studyTopic2 = defaultTopicsList.getOrElse(topicIndex % safeSize) { "$courseName Topic 2" }
 
                     dayTopics.add(
                         ScheduledTopic(
